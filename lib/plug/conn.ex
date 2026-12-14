@@ -1637,12 +1637,18 @@ defmodule Plug.Conn do
   end
 
   def fetch_cookies(%Conn{} = conn, opts) do
-    %{req_cookies: req_cookies, cookies: cookies, secret_key_base: secret_key_base} = conn
+    %{
+      req_cookies: req_cookies,
+      resp_cookies: resp_cookies,
+      cookies: cookies,
+      secret_key_base: secret_key_base
+    } = conn
 
     cookies =
       verify_or_decrypt(
         opts[:signed],
         req_cookies,
+        resp_cookies,
         cookies,
         &Plug.Crypto.verify(secret_key_base, &1 <> "_cookie", &2, keys: Plug.Keys)
       )
@@ -1651,6 +1657,7 @@ defmodule Plug.Conn do
       verify_or_decrypt(
         opts[:encrypted],
         req_cookies,
+        resp_cookies,
         cookies,
         &Plug.Crypto.decrypt(secret_key_base, &1 <> "_cookie", &2, keys: Plug.Keys)
       )
@@ -1658,19 +1665,34 @@ defmodule Plug.Conn do
     %{conn | cookies: cookies}
   end
 
-  defp verify_or_decrypt(names, req_cookies, cookies, fun) do
+  defp verify_or_decrypt(names, req_cookies, resp_cookies, cookies, fun) do
     names
     |> List.wrap()
     |> Enum.reduce(cookies, fn name, acc ->
-      if value = req_cookies[name] do
-        case fun.(name, value) do
-          {:ok, verified_value} -> Map.put(acc, name, verified_value)
-          {_, _} -> Map.delete(acc, name)
-        end
-      else
-        acc
+      case Map.fetch(resp_cookies, name) do
+        :error ->
+          verify_cookie_value(name, req_cookies[name], acc, fun)
+
+        {:ok, %{value: resp_val}} ->
+          if Map.get(acc, name) === resp_val do
+            verify_cookie_value(name, resp_val, acc, fun)
+          else
+            acc
+          end
+
+        {:ok, _deleted} ->
+          acc
       end
     end)
+  end
+
+  defp verify_cookie_value(_name, nil, acc, _fun), do: acc
+
+  defp verify_cookie_value(name, value, acc, fun) do
+    case fun.(name, value) do
+      {:ok, verified_value} -> Map.put(acc, name, verified_value)
+      {_, _} -> Map.delete(acc, name)
+    end
   end
 
   @doc """
