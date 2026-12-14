@@ -139,11 +139,13 @@ defmodule Plug.Session.COOKIE do
        Plug.Crypto.non_executable_binary_to_term(binary)
      rescue
        e ->
-         Logger.log(
-           log,
-           "Plug.Session could not decode incoming session cookie. Reason: " <>
-             Exception.message(e)
-         )
+         if log do
+           Logger.log(
+             log,
+             "Plug.Session could not decode incoming session cookie. Reason: " <>
+               Exception.message(e)
+           )
+         end
 
          %{}
      end}
