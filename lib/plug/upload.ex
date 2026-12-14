@@ -92,14 +92,17 @@ defmodule Plug.Upload do
       when is_binary(path) and is_pid(to_pid) and is_pid(from_pid) do
     with [{^from_pid, _tmp}] <- :ets.lookup(@dir_table, from_pid),
          true <- path_owner?(from_pid, path) do
-      case :ets.lookup(@dir_table, to_pid) do
-        [{^to_pid, _tmp}] ->
+      cond do
+        to_pid == from_pid ->
+          :ok
+
+        match?([{^to_pid, _tmp}], :ets.lookup(@dir_table, to_pid)) ->
           :ets.insert(@path_table, {to_pid, path})
           :ets.delete_object(@path_table, {from_pid, path})
 
           :ok
 
-        [] ->
+        true ->
           server = plug_server(to_pid)
           {:ok, tmp} = generate_tmp_dir()
           :ok = GenServer.call(server, {:give_away, to_pid, tmp, path})
@@ -124,8 +127,14 @@ defmodule Plug.Upload do
         GenServer.cast(server, {:monitor, pid})
 
         with {:ok, tmp} <- generate_tmp_dir() do
-          true = :ets.insert_new(@dir_table, {pid, tmp})
-          {:ok, tmp}
+          case :ets.insert_new(@dir_table, {pid, tmp}) do
+            true -> {:ok, tmp}
+            false ->
+              case :ets.lookup(@dir_table, pid) do
+                [{^pid, existing_tmp}] -> {:ok, existing_tmp}
+                [] -> {:ok, tmp}
+              end
+          end
         end
     end
   end
