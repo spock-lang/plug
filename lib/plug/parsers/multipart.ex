@@ -148,8 +148,14 @@ defmodule Plug.Parsers.MULTIPART do
     try do
       parse_multipart(conn, opts_tuple)
     rescue
-      # Do not ignore upload errors
-      e in [Plug.UploadError, Plug.Parsers.BadEncodingError, Plug.Parsers.RequestTooLargeError] ->
+      # Do not ignore upload or request read errors
+      e in [
+        Plug.UploadError,
+        Plug.TimeoutError,
+        Plug.BadRequestError,
+        Plug.Parsers.BadEncodingError,
+        Plug.Parsers.RequestTooLargeError
+      ] ->
         reraise e, __STACKTRACE__
 
       # All others are wrapped
@@ -279,9 +285,12 @@ defmodule Plug.Parsers.MULTIPART do
         {:ok, file} = File.open(path, [:write, :binary, :delayed_write, :raw])
 
         {:ok, file_limit, conn} =
-          parse_multipart_file(Plug.Conn.read_part_body(conn, opts), file_limit, opts, file)
+          try do
+            parse_multipart_file(Plug.Conn.read_part_body(conn, opts), file_limit, opts, file)
+          after
+            File.close(file)
+          end
 
-        :ok = File.close(file)
         {conn, {file_limit, limit}, decoder.decode_each({name, headers, uploaded}, acc)}
 
       :skip ->

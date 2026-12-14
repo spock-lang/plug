@@ -1391,6 +1391,8 @@ defmodule Plug.Conn do
   defp next_multipart(adapter, state, opts) do
     case adapter.read_req_body(state, opts) do
       {:ok, "", _} -> raise "invalid multipart, body terminated too soon"
+      {:error, :timeout} -> raise Plug.TimeoutError
+      {:error, _} -> raise Plug.BadRequestError
       valid -> valid
     end
   end
@@ -1411,8 +1413,11 @@ defmodule Plug.Conn do
   end
 
   defp read_multipart_from_buffer_or_adapter("", adapter, state, opts) do
-    {_, data, state} = adapter.read_req_body(state, opts)
-    {data, state}
+    case adapter.read_req_body(state, opts) do
+      {:error, :timeout} -> raise Plug.TimeoutError
+      {:error, _} -> raise Plug.BadRequestError
+      {_, data, state} -> {data, state}
+    end
   end
 
   defp read_multipart_from_buffer_or_adapter(buffer, _adapter, state, _opts) do
